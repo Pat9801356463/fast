@@ -1,0 +1,16 @@
+# Adds the React frontend without touching docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.frontend.yml up -d
+services:
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - frontend_modules:/app/node_modules
+    environment:
+      API_URL: http://api:8000
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: [api]
+volumes:
+  frontend_modules:
