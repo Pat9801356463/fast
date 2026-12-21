@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Renewal Agent Dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--mute:#667085;--line:#e3e7ee;--brand:#2457d6;--ok:#1a7f4b;--warn:#b26a00;--bad:#c0332b}
+@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1a1f28;--ink:#e8ecf3;--mute:#98a2b3;--line:#2a3140;--brand:#6c93ff;--ok:#4cc38a;--warn:#f0a84a;--bad:#ff7b72}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);flex-wrap:wrap}
+header b{font-size:15px}nav{display:flex;gap:4px;flex:1}nav a{padding:6px 12px;border-radius:6px;color:var(--mute);text-decoration:none}
+nav a.on{background:var(--brand);color:#fff}main{max-width:1100px;margin:20px auto;padding:0 16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.card,.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}.panel{margin-bottom:16px}
+.card .n{font-size:26px;font-weight:600}.card .l{color:var(--mute);font-size:12px}
+h2{margin:0 0 10px;font-size:15px}h3{margin:14px 0 6px;font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:500;font-size:12px}tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--line);color:var(--ink)}
+.b-interested,.b-done{background:var(--ok);color:#fff}.b-price_concern,.b-negotiate,.b-callback_requested,.b-pending{background:var(--warn);color:#fff}
+.b-do_not_call,.b-human_required,.b-wrong_person,.b-exhausted{background:var(--bad);color:#fff}
+input,select,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+button{cursor:pointer}button.p{background:var(--brand);color:#fff;border-color:var(--brand)}button.d{color:var(--bad);border-color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.grow{flex:1;min-width:140px}
+.bar{display:flex;align-items:center;gap:8px;margin:4px 0}.bar i{display:block;height:10px;border-radius:5px;background:var(--brand)}.bar span{min-width:130px;color:var(--mute)}
+.chat{display:flex;flex-direction:column;gap:6px;max-height:380px;overflow:auto;padding:4px}
+.msg{max-width:80%;padding:7px 11px;border-radius:12px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap}
+.msg.agent{align-self:flex-start}.msg.customer{align-self:flex-end;background:var(--brand);color:#fff;border-color:var(--brand)}
+.msg small{display:block;opacity:.7;font-size:11px}.mute{color:var(--mute)}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+#login{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9}
+#login form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px;width:min(360px,92vw);display:grid;gap:10px}
+#toast{position:fixed;bottom:16px;right:16px;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:8px;display:none;max-width:80vw}
+.audit{font-size:12px;color:var(--mute);border-top:1px solid var(--line);padding:5px 0}
+</style>
+</head>
+<body>
+<div id="login" hidden><form id="lf">
+  <b>Renewal Agent Dashboard</b>
+  <span class="mute">Enter the service token. It stays in this browser tab only.</span>
+  <input id="tok" type="password" placeholder="Service token" autocomplete="off" required>
+  <input id="who" placeholder="Your name (recorded on every change)" required>
+  <button class="p">Sign in</button><span id="lerr" style="color:var(--bad)"></span>
+</form></div>
+<header><b>Renewal Agent</b>
+<nav><a href="#/">Dashboard</a><a href="#/customers">Customers</a><a href="#/calls">Calls</a><a href="#/work">Work queue</a></nav>
+<span class="mute" id="me"></span><button id="out">Sign out</button></header>
+<main id="app"></main><div id="toast"></div>
+<script>
+"use strict";
+const S = sessionStorage, $ = s => document.querySelector(s);
+function h(tag, attrs, ...kids) {           // builds DOM with textContent only: transcripts are untrusted
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+const toast = m => { const t = $("#toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => t.style.display = "none", 4000); };
+async function api(path, opt = {}) {
+  const r = await fetch(path, { ...opt, headers: { "Authorization": "Bearer " + S.tok, "X-Staff-Name": S.who || "", "Content-Type": "application/json" },
+    body: opt.body ? JSON.stringify(opt.body) : undefined });
+  if (r.status === 401 || r.status === 503) { signOut(); throw new Error("Please sign in again"); }
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(typeof data?.detail === "string" ? data.detail : r.status + " " + r.statusText);
+  return data;
+}
+const fmt = d => d ? new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-";
+const badge = v => h("span", { class: "badge b-" + v }, v ? String(v).replaceAll("_", " ") : "not scored");
+const pct = c => c == null ? "-" : Math.round(c * 100) + "%";
+const names = {}; const cust = async id => names[id] ||= api("/customers/" + id).catch(() => ({ name: "#" + id }));
+const nameCell = id => { const s = h("span", {}, "#" + id); cust(id).then(c => s.textContent = c.name); return s; };
+const table = (head, rows, onclick) => h("div", { class: "wrap" }, h("table", {}, h("thead", {}, h("tr", {}, head.map(x => h("th", {}, x)))),
+  h("tbody", {}, rows.map(r => h("tr", r.onclick ? { class: "click", onclick: r.onclick } : {}, r.cells.map(c => h("td", {}, c)))))));
+
+const views = {
+  async "/"(el) {
+    const s = await api("/dashboard/summary"), n = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+    const card = (l, v, href) => h("a", { class: "card", href, style: "text-decoration:none;color:inherit" }, h("div", { class: "n" }, v ?? 0), h("div", { class: "l" }, l));
+    const bars = (obj) => { const max = Math.max(1, ...Object.values(obj)); return Object.entries(obj).map(([k, v]) =>
+      h("div", { class: "bar" }, h("span", {}, k.replaceAll("_", " ")), h("i", { style: `width:${Math.max(4, v / max * 220)}px` }), v)); };
+    el.append(h("div", { class: "cards" },
+      card("Calls today", s.calls_today, "#/calls"), card("Calls needing review", s.needs_review, "#/calls?review=1"),
+      card("Open follow-ups", n(s.follow_ups_open), "#/work"), card("Unassigned", s.follow_ups_unassigned, "#/work?unassigned=1"),
+      card("Pending callbacks", s.callbacks.pending, "#/work"), card("Customers", s.customers, "#/customers")),
+      h("div", { class: "grid2" },
+        h("div", { class: "panel" }, h("h2", {}, "Verdicts, last 7 days"), bars(s.verdicts_7d).length ? bars(s.verdicts_7d) : h("span", { class: "mute" }, "No scored calls yet")),
+        h("div", { class: "panel" }, h("h2", {}, "Open follow-ups by kind"), bars(s.follow_ups_open),
+          h("h3", {}, "Campaign queue"), bars(s.campaign))));
+  },
+  async "/customers"(el) {
+    const all = await api("/customers?limit=200"), box = h("input", { class: "grow", placeholder: "Search name or phone" }), out = h("div"), detail = h("div");
+    const draw = () => { const q = box.value.toLowerCase(); out.replaceChildren(table(["Name", "Phone", "Consent", "Do not call"],
+      all.filter(c => (c.name + c.phone).toLowerCase().includes(q)).map(c => ({ onclick: () => show(c), cells: [c.name, c.phone, c.consent ? "yes" : "no", c.do_not_call ? badge("do_not_call") : "no"] })))); };
+    async function show(c) {
+      const [pols, calls] = await Promise.all([api(`/customers/${c.id}/policies`), api(`/calls?customer_id=${c.id}&limit=20`)]);
+      detail.replaceChildren(h("div", { class: "panel" }, h("h2", {}, c.name, " ", h("span", { class: "mute" }, c.phone)),
+        h("div", { class: "row" }, c.do_not_call ? badge("do_not_call") : h("button", { class: "d", onclick: async () => {
+          if (!confirm(`Stop all calls to ${c.name}? This cannot be undone here.`)) return;
+          Object.assign(c, await api("/customers/" + c.id, { method: "PATCH", body: { do_not_call: true } })); toast("Marked do-not-call"); draw(); show(c); } }, "Mark do-not-call")),
+        h("h3", {}, "Policies"), table(["Insurer", "Number", "Type", "Expires", "Status"], pols.map(p => ({ cells: [p.insurer, p.policy_number, p.policy_type, p.expiry_date, badge(p.status)] }))),
+        h("h3", {}, "Calls"), table(["When", "Status", "Verdict", "Confidence"], calls.map(k => ({ onclick: () => location.hash = "#/calls/" + k.id, cells: [fmt(k.created_at), k.status, badge(k.verdict), pct(k.confidence)] })))));
+      detail.scrollIntoView({ behavior: "smooth" });
+    }
+    box.addEventListener("input", draw); draw();
+    el.append(h("div", { class: "row" }, box), h("div", { class: "panel" }, out), detail);
+  },
+  async "/calls"(el, arg, q) {
+    const review = q.get("review") === "1", sel = h("select", {}, h("option", { value: "" }, "All verdicts"),
+      ["interested", "price_concern", "callback_requested", "renewal_claimed", "not_interested", "human_required", "unreachable", "wrong_person", "do_not_call", "unknown"].map(v => h("option", { value: v }, v.replaceAll("_", " "))));
+    const rv = h("input", { type: "checkbox", checked: review }), out = h("div");
+    const calls = await api("/calls?limit=200");
+    const draw = () => out.replaceChildren(table(["#", "When", "Customer", "Status", "Verdict", "Confidence", "Why"],
+      calls.filter(c => (!sel.value || c.verdict === sel.value) && (!rv.checked || c.next_action === "manual_review" || c.verdict === "unknown"))
+        .map(c => ({ onclick: () => location.hash = "#/calls/" + c.id, cells: [c.id, fmt(c.created_at), nameCell(c.customer_id), c.status, badge(c.verdict), pct(c.confidence), c.verdict_reason || "-"] }))));
+    sel.addEventListener("change", draw); rv.addEventListener("change", draw); draw();
+    el.append(h("div", { class: "row" }, sel, h("label", {}, rv, " needs review only")), h("div", { class: "panel" }, out));
+  },
+  async "/calls/:id"(el, id) {
+    const c = await api("/calls/" + id), trail = await api(`/audit?entity=calls&entity_id=${id}`);
+    const pick = h("select", {}, ["interested", "price_concern", "callback_requested", "renewal_claimed", "not_interested", "human_required", "unreachable", "wrong_person", "do_not_call", "unknown"]
+      .map(v => h("option", { value: v, selected: v === c.verdict }, v.replaceAll("_", " "))));
+    const note = h("input", { class: "grow", placeholder: "Why are you changing it? (required)" });
+    el.append(h("div", { class: "row" }, h("a", { href: "#/calls" }, "< All calls")),
+      h("div", { class: "grid2" },
+        h("div", { class: "panel" }, h("h2", {}, "Call #" + c.id, " - ", nameCell(c.customer_id)),
+          h("p", {}, badge(c.verdict), " confidence ", pct(c.confidence)), h("p", { class: "mute" }, "Reason: ", c.verdict_reason || "-"),
+          h("p", { class: "mute" }, `Status ${c.status} | intent ${c.intent || "-"} | next action ${(c.next_action || "-").replaceAll("_", " ")}`),
+          h("p", { class: "mute" }, `Started ${fmt(c.started_at)} | ended ${fmt(c.ended_at)} (${c.ended_reason || "-"})`),
+          h("h3", {}, "Human review"), h("div", { class: "row" }, pick, note, h("button", { class: "p", onclick: async () => {
+            if (note.value.trim().length < 3) return toast("Please add a reason");
+            if (pick.value === "do_not_call" && !confirm("This also stops all future calls to this customer. Continue?")) return;
+            await api(`/calls/${id}/review`, { method: "POST", body: { verdict: pick.value, note: note.value } }); toast("Saved and recorded in the audit log"); route(); } }, "Save")),
+          h("h3", {}, "Audit trail"), trail.length ? trail.map(a => h("div", { class: "audit" }, `${fmt(a.at)} | ${a.actor} | ${a.action} | `, Object.entries(a.changes).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(" -> ") : v}`).join("; "))) : h("span", { class: "mute" }, "No changes recorded")),
+        h("div", { class: "panel" }, h("h2", {}, "Transcript"), c.turns.length ? h("div", { class: "chat" }, c.turns.map(t => h("div", { class: "msg " + t.speaker }, h("small", {}, t.speaker), t.text))) : h("span", { class: "mute" }, "No conversation recorded"))));
+  },
+  async "/work"(el, arg, q) {
+    const kind = h("select", {}, h("option", { value: "" }, "All kinds"), ["escalation", "renewal_link", "verify_renewal", "manual_review"].map(k => h("option", { value: k }, k.replaceAll("_", " "))));
+    const un = h("input", { type: "checkbox", checked: q.get("unassigned") === "1" }), fu = h("div"), cb = h("div");
+    async function load() {
+      const [f, b] = await Promise.all([api(`/follow-ups?status=open&limit=200${kind.value ? "&kind=" + kind.value : ""}${un.checked ? "&unassigned=true" : ""}`), api("/callbacks")]);
+      fu.replaceChildren(f.length ? table(["Opened", "Customer", "Kind", "Reason", "Owner", ""], f.map(x => ({ cells: [fmt(x.created_at), nameCell(x.customer_id), x.kind.replaceAll("_", " "), x.reason, x.assigned_to || "unassigned",
+        h("span", { class: "row", style: "margin:0" }, h("button", { onclick: async () => { const w = prompt("Assign to:", S.who); if (w) { await api("/follow-ups/" + x.id, { method: "PATCH", body: { assigned_to: w } }); load(); } } }, "Assign"),
+          h("button", { onclick: () => location.hash = "#/calls/" + x.call_id }, "Call"),
+          h("button", { class: "p", onclick: async () => { await api("/follow-ups/" + x.id, { method: "PATCH", body: { status: "closed" } }); toast("Closed"); load(); } }, "Done"))] }))) : h("span", { class: "mute" }, "Nothing waiting. Well done."));
+      const pend = b.filter(x => x.status === "pending");
+      cb.replaceChildren(pend.length ? table(["Due", "Customer", "Note", ""], pend.map(x => ({ cells: [fmt(x.scheduled_at), nameCell(x.customer_id), x.note || "-",
+        h("button", { class: "d", onclick: async () => { if (confirm("Cancel this callback?")) { await api(`/callbacks/${x.id}/cancel`, { method: "POST" }); load(); } } }, "Cancel")] }))) : h("span", { class: "mute" }, "No callbacks pending"));
+    }
+    kind.addEventListener("change", load); un.addEventListener("change", load); await load();
+    el.append(h("div", { class: "panel" }, h("h2", {}, "Escalations and follow-ups"), h("div", { class: "row" }, kind, h("label", {}, un, " unassigned only")), fu),
+      h("div", { class: "panel" }, h("h2", {}, "Pending callbacks"), cb));
+  },
+};
+async function route() {
+  if (!S.tok) return;
+  const [path, qs] = (location.hash.slice(1) || "/").split("?"), q = new URLSearchParams(qs || ""), m = path.match(/^\/calls\/(\d+)$/);
+  const key = m ? "/calls/:id" : path, el = $("#app");
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href").slice(1) === (m ? "/calls" : path)));
+  el.replaceChildren(h("span", { class: "mute" }, "Loading..."));
+  const next = h("div");
+  try { await (views[key] || views["/"])(next, m && m[1], q); el.replaceChildren(next); } catch (e) { el.replaceChildren(h("div", { class: "panel" }, "Could not load: " + e.message)); }
+}
+function signOut() { S.clear(); $("#login").hidden = false; $("#me").textContent = ""; }
+$("#out").onclick = signOut;
+$("#lf").onsubmit = async e => {
+  e.preventDefault(); S.tok = $("#tok").value.trim(); S.who = $("#who").value.trim();
+  try { await api("/dashboard/summary"); $("#login").hidden = true; $("#tok").value = ""; $("#me").textContent = S.who; route(); }
+  catch (x) { S.clear(); $("#lerr").textContent = x.message.includes("sign in") ? "Wrong token" : x.message; }
+};
+window.addEventListener("hashchange", route);
+if (S.tok) { $("#me").textContent = S.who; route(); } else $("#login").hidden = false;
+setInterval(() => { if (S.tok && document.visibilityState === "visible" && ["", "#/", "#/work"].includes(location.hash)) route(); }, 60000);
+</script>
+</body>
+</html>

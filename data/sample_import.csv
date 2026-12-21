@@ -1,0 +1,6 @@
+name,phone,consent,do_not_call,registration_number,insurer,policy_number,policy_type,premium,expiry_date
+Asha Demo,60000 90001,yes,no,BR01ZX0001,Demo General,SMP-1,comprehensive,12500,2027-01-15
+Ravi Demo,+91-60000-90002,no,,BR01ZX0002,Demo General,SMP-2,third_party,,2027-01-20
+Bad Phone,12345,yes,no,BR01ZX0003,Demo General,SMP-3,comprehensive,9000,2027-01-15
+Bad Date,6000090004,yes,no,BR01ZX0004,Demo General,SMP-4,comprehensive,9000,15/01/2027
+Bad Duplicate,6000090005,yes,no,BR01ZX0005,Demo General,SMP-1,comprehensive,9000,2027-01-15

@@ -1,0 +1,81 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app   # local development only
+      POSTGRES_DB: insurance
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/create_test_db.sql:/docker-entrypoint-initdb.d/create_test_db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d insurance"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/insurance
+      SERVICE_TOKEN: ${SERVICE_TOKEN:-}
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+      DIAL_ALLOWLIST: ${DIAL_ALLOWLIST:-}
+      RENEWAL_LINK_WEBHOOK_URL: ${RENEWAL_LINK_WEBHOOK_URL:-}
+      ANALYSIS_LLM_PROVIDER: ${ANALYSIS_LLM_PROVIDER:-none}
+      ANALYSIS_LLM_MODEL: ${ANALYSIS_LLM_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      EMBEDDER: ${EMBEDDER:-fastembed}
+      MIN_VERDICT_CONFIDENCE: ${MIN_VERDICT_CONFIDENCE:-0.7}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  worker:
+    build: .
+    profiles: ["agent"]   # docker compose --profile agent up
+    command: python -m agent.worker start
+    env_file: .env
+    environment:
+      BACKEND_URL: http://api:8000
+    depends_on: [api]
+  postcall:
+    build: .
+    profiles: ["postcall"]   # docker compose --profile postcall up
+    command: python -m scripts.process_calls --loop
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/insurance
+      RENEWAL_LINK_WEBHOOK_URL: ${RENEWAL_LINK_WEBHOOK_URL:-}
+      ANALYSIS_LLM_PROVIDER: ${ANALYSIS_LLM_PROVIDER:-none}
+      ANALYSIS_LLM_MODEL: ${ANALYSIS_LLM_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      EMBEDDER: ${EMBEDDER:-fastembed}
+      MIN_VERDICT_CONFIDENCE: ${MIN_VERDICT_CONFIDENCE:-0.7}
+    depends_on:
+      db:
+        condition: service_healthy
+  scheduler:
+    build: .
+    profiles: ["scheduler"]   # docker compose --profile scheduler up
+    command: python -m scripts.scheduler --loop
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:app@db:5432/insurance
+      SCHEDULER_MODE: ${SCHEDULER_MODE:-dry_run}
+      AGENT_NAME: ${AGENT_NAME:-renewal-agent}
+      DIAL_ALLOWLIST: ${DIAL_ALLOWLIST:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-3}
+      RETRY_BACKOFF_HOURS: ${RETRY_BACKOFF_HOURS:-3,24}
+      MAX_CALLS_PER_CUSTOMER_PER_DAY: ${MAX_CALLS_PER_CUSTOMER_PER_DAY:-1}
+      MIN_DAYS_AFTER_CONVERSATION: ${MIN_DAYS_AFTER_CONVERSATION:-3}
+      MAX_CONCURRENT_CALLS: ${MAX_CONCURRENT_CALLS:-5}
+      ESCALATION_ASSIGNEES: ${ESCALATION_ASSIGNEES:-}
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  pgdata:

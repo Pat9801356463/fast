@@ -1,0 +1,4 @@
+-r requirements.txt
+livekit-agents[sarvam,openai]==1.9.4
+livekit-api==2.0.1
+python-dotenv>=1.0
